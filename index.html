@@ -1,0 +1,307 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Lambo Cat Rider</title>
+<style>
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  body{margin:0;font-family:ui-monospace,Menlo,Consolas,monospace;background:#14101f;color:#f3eaff;display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:100dvh}
+  header{width:min(760px,100%);display:flex;justify-content:space-between;align-items:center;padding:12px 16px 4px;gap:8px}
+  h1{font-size:18px;margin:0;letter-spacing:.04em;flex:1}
+  button{font:inherit;border:2px solid #f3eaff;border-radius:6px;padding:6px 14px;background:#9b30ff;color:#fff;font-weight:700;cursor:pointer}
+  button.ghost{background:#2a2144;color:#e6d9ff}
+  #hud{width:min(760px,100%);display:flex;gap:8px;padding:8px 16px;font-size:13px}
+  #hud div{flex:1;background:#1e1833;border:2px solid #46356e;border-radius:6px;padding:6px;text-align:center}
+  #hud b{display:block;font-size:17px}
+  #wrap{position:relative;width:min(760px,100%);display:flex;padding:0 12px}
+  canvas{width:100%;height:auto;aspect-ratio:8/5;display:block;touch-action:none;background:#cfd8e3;image-rendering:pixelated;border:4px solid #46356e;border-radius:8px}
+  #overlay{position:absolute;inset:0 12px;display:flex;flex-direction:column;gap:12px;align-items:center;justify-content:center;text-align:center;padding:24px;background:rgba(14,8,28,.86)}
+  #overlay p{margin:0;max-width:450px;line-height:1.5;color:#e6d9ff}
+  .hidden{display:none!important}
+  #pad{width:min(760px,100%);display:flex;gap:10px;padding:10px 16px 4px}
+  #pad button{flex:1;padding:16px 0;font-size:18px}
+  footer{padding:6px 16px 14px;font-size:11px;color:#b9a6dd;text-align:center}
+</style>
+</head>
+<body>
+<header>
+  <h1>🐱 LAMBO CAT RIDER</h1>
+  <button id="mute" class="ghost" type="button">🔊</button>
+  <button id="lang" class="ghost" type="button">EN</button>
+</header>
+<div id="hud">
+  <div><span data-i="score">SKOR</span><b id="score">0</b></div>
+  <div><span data-i="coins">KOIN</span><b id="coins">0</b></div>
+  <div><span data-i="hp">NYAWA</span><b id="hp">♥♥♥</b></div>
+  <div><span data-i="best">TERBAIK</span><b id="best">0</b></div>
+</div>
+<div id="wrap">
+  <canvas id="game" width="480" height="300"></canvas>
+  <div id="overlay">
+    <h2 id="ovTitle">Kucing ngebut naik mobil ungu!</h2>
+    <p id="ovText">Tombol ◀ ▶ buat pelan dan ngebut, ⬆ ⬇ pindah jalur. Ambil koin emas berderet, hindari mobil lawan. Di keyboard pakai tombol panah.</p>
+    <button id="start" type="button">MULAI</button>
+  </div>
+</div>
+<div id="pad">
+  <button id="bLeft" type="button">◀</button>
+  <button id="bUp" type="button">⬆</button>
+  <button id="bDown" type="button">⬇</button>
+  <button id="bRight" type="button">▶</button>
+</div>
+<footer id="foot">by zfamsz</footer>
+<script>
+"use strict";
+// --- suara WebAudio, tanpa file eksternal ---
+let AC=null, muted=localStorage.getItem("game-muted")==="1";
+function ac(){ if(!AC) AC=new (window.AudioContext||window.webkitAudioContext)(); if(AC.state==="suspended") AC.resume(); return AC; }
+function beep(freq,dur,type,vol,slide){
+  if(muted) return;
+  try{
+    const a=ac(),o=a.createOscillator(),g=a.createGain();
+    o.type=type||"square"; o.frequency.value=freq;
+    if(slide) o.frequency.exponentialRampToValueAtTime(slide,a.currentTime+dur);
+    g.gain.setValueAtTime(vol||0.06,a.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.0001,a.currentTime+dur);
+    o.connect(g); g.connect(a.destination); o.start(); o.stop(a.currentTime+dur);
+  }catch(e){}
+}
+const SFX={
+  start:()=>{beep(523,.09,"square",.05);setTimeout(()=>beep(784,.12,"square",.05),90);},
+  coin:()=>beep(1175,.09,"square",.05,1760),
+  hit:()=>beep(150,.2,"sawtooth",.07,55),
+  lane:()=>beep(440,.06,"square",.035,620),
+  over:()=>{beep(392,.16,"square",.05);setTimeout(()=>beep(311,.16,"square",.05),160);setTimeout(()=>beep(233,.3,"square",.05),320);}
+};
+addEventListener("pointerdown",()=>{if(!muted)ac();},{once:true});
+
+const T={
+  id:{score:"SKOR",coins:"KOIN",hp:"NYAWA",best:"TERBAIK",title:"Kucing ngebut naik mobil ungu!",
+      text:"Tombol ◀ ▶ buat pelan dan ngebut, ⬆ ⬇ pindah jalur. Ambil koin emas berderet, hindari mobil lawan. Di keyboard pakai tombol panah.",
+      start:"MULAI",again:"MAIN LAGI",over:"GAME OVER",foot:"by zfamsz",
+      final:(s,c)=>"Skor akhir kamu "+s+", koin terkumpul "+c+"."},
+  en:{score:"SCORE",coins:"COINS",hp:"LIVES",best:"BEST",title:"The cat speeds in a purple sports car!",
+      text:"Buttons ◀ ▶ to slow down and speed up, ⬆ ⬇ to change lanes. Grab rows of gold coins and dodge rival cars. On keyboard use the arrow keys.",
+      start:"START",again:"PLAY AGAIN",over:"GAME OVER",foot:"by zfamsz",
+      final:(s,c)=>"Your final score is "+s+", coins collected "+c+"."}
+};
+let lang=localStorage.getItem("lcr-lang")||"id";
+const $=id=>document.getElementById(id);
+const cv=$("game"),ctx=cv.getContext("2d");
+const W=480,H=300,LANES=[196,232,268];
+const keys={left:false,right:false};
+const S={playing:false,score:0,coins:0,hp:3,speed:150,dist:0,last:0,hurt:0,spawnCar:1,spawnCoin:2.2};
+const P={x:74,lane:1,y:LANES[1]};
+let cars=[],coins=[];
+let best=+(localStorage.getItem("lcr-best")||0);
+
+function applyLang(){
+  document.documentElement.lang=lang;
+  document.querySelectorAll("[data-i]").forEach(el=>el.textContent=T[lang][el.dataset.i]);
+  $("lang").textContent=lang==="id"?"EN":"ID";
+  $("foot").textContent=T[lang].foot;
+  if(!S.playing){$("ovTitle").textContent=T[lang].title;$("ovText").textContent=T[lang].text;$("start").textContent=T[lang].start;}
+  drawHud();
+}
+function drawHud(){
+  $("score").textContent=S.score;
+  $("coins").textContent=S.coins;
+  $("hp").textContent="♥".repeat(Math.max(0,S.hp))||"—";
+  $("best").textContent=best;
+}
+function start(){
+  S.playing=true;S.score=0;S.coins=0;S.hp=3;S.speed=150;S.dist=0;S.hurt=0;
+  S.spawnCar=1;S.spawnCoin=1.6;P.x=74;P.lane=1;P.y=LANES[1];cars=[];coins=[];
+  $("overlay").classList.add("hidden");
+  S.last=performance.now();drawHud();requestAnimationFrame(loop);
+}
+function finish(){
+  S.playing=false;SFX.over();
+  if(S.score>best){best=S.score;localStorage.setItem("lcr-best",best);}
+  $("ovTitle").textContent=T[lang].over;
+  $("ovText").textContent=T[lang].final(S.score,S.coins);
+  $("start").textContent=T[lang].again;
+  $("overlay").classList.remove("hidden");drawHud();draw();
+}
+function changeLane(d){
+  if(!S.playing)return;
+  const nl=Math.max(0,Math.min(2,P.lane+d));
+  if(nl!==P.lane){P.lane=nl;SFX.lane();}
+}
+function spawnCar(){
+  const lane=Math.floor(Math.random()*3);
+  const colors=["#23232b","#3a4a6b","#6b3a3a","#2e5e4e","#555f6e"];
+  cars.push({x:W+90,lane,y:LANES[lane],v:28+Math.random()*36,color:colors[Math.floor(Math.random()*colors.length)],dead:false});
+}
+function spawnCoins(){
+  const lane=Math.floor(Math.random()*3),n=4+Math.floor(Math.random()*3);
+  for(let i=0;i<n;i++)coins.push({x:W+40+i*34,lane,y:LANES[lane]-16,dead:false,t:Math.random()*6});
+}
+function loop(now){
+  if(!S.playing)return;
+  const dt=Math.min(0.05,(now-S.last)/1000);S.last=now;
+  S.hurt=Math.max(0,S.hurt-dt);
+  const base=150+Math.min(150,S.score/22);
+  if(keys.right)S.speed=Math.min(base+130,S.speed+170*dt);
+  else if(keys.left)S.speed=Math.max(70,S.speed-190*dt);
+  else S.speed+=(base-S.speed)*Math.min(1,dt*1.6);
+  P.x+=((keys.right?150:keys.left?52:82)-P.x)*Math.min(1,dt*4);
+  P.y+=(LANES[P.lane]-P.y)*Math.min(1,dt*12);
+  S.dist+=S.speed*dt;
+  S.score+=Math.round(S.speed*dt*0.55);
+  S.spawnCar-=dt*(0.65+S.speed/260);
+  if(S.spawnCar<=0){spawnCar();S.spawnCar=1.25+Math.random()*1.1;}
+  S.spawnCoin-=dt;
+  if(S.spawnCoin<=0){spawnCoins();S.spawnCoin=2.6+Math.random()*2.2;}
+  for(const c of cars){
+    c.x-=(S.speed+c.v)*dt;
+    if(!c.dead&&S.hurt<=0&&c.lane===P.lane&&Math.abs(c.x-P.x)<74){
+      c.dead=true;S.hp--;S.hurt=1.2;S.speed=Math.max(80,S.speed*0.45);SFX.hit();drawHud();
+      if(S.hp<=0){finish();return;}
+    }
+    if(c.x<-110)c.dead=true;
+  }
+  for(const c of coins){
+    c.x-=S.speed*dt;c.t+=dt*6;
+    if(!c.dead&&c.lane===P.lane&&Math.abs(c.x-(P.x+8))<46){
+      c.dead=true;S.coins++;S.score+=50;SFX.coin();
+    }
+    if(c.x<-30)c.dead=true;
+  }
+  cars=cars.filter(c=>!c.dead);coins=coins.filter(c=>!c.dead);
+  draw();drawHud();requestAnimationFrame(loop);
+}
+function px(x,y,w,h,c){ctx.fillStyle=c;ctx.fillRect(Math.round(x),Math.round(y),Math.round(w),Math.round(h));}
+function wheel(x,y,r){
+  ctx.fillStyle="#14161f";ctx.beginPath();ctx.arc(x,y,r,0,7);ctx.fill();
+  ctx.fillStyle="#cfd8e3";ctx.beginPath();ctx.arc(x,y,r*0.45,0,7);ctx.fill();
+  ctx.fillStyle="#14161f";ctx.beginPath();ctx.arc(x,y,r*0.18,0,7);ctx.fill();
+}
+function drawCatCar(x,y,blink){
+  const body=blink?"#e9dcff":"#8b2be2",dark=blink?"#c9a6ff":"#5e189e",light="#c77dff";
+  // badan mobil sport ungu atap terbuka, moncong ke kanan
+  px(x-52,y-16,104,18,body);
+  px(x+30,y-22,30,12,body);
+  px(x+52,y-14,12,10,dark);
+  px(x-56,y-20,20,10,dark);
+  px(x-52,y-16,104,5,light);
+  px(x-14,y-26,44,12,dark);                 // kabin terbuka
+  px(x+24,y-34,6,16,"#bfe9ff");             // kaca depan
+  px(x+18,y-36,14,4,"#bfe9ff");
+  px(x+56,y-12,7,5,"#fff3b0");              // lampu depan
+  px(x-58,y-13,6,5,"#ff3b5c");              // lampu belakang
+  // kucing pengemudi
+  const cx=x+2,cy=y-30;
+  px(cx-9,cy-12,18,16,"#f59e42");           // kepala oranye
+  px(cx-10,cy-20,6,9,"#f59e42");            // telinga kiri
+  px(cx+5,cy-20,6,9,"#f59e42");             // telinga kanan
+  px(cx-8,cy-18,3,5,"#ffb6c9");px(cx+6,cy-18,3,5,"#ffb6c9");
+  px(cx+3,cy-6,4,4,"#14161f");              // mata
+  px(cx+8,cy-1,4,3,"#ff8fab");              // hidung
+  px(cx-12,cy+2,10,8,"#f59e42");            // badan
+  px(cx+8,cy+4,14,5,"#f59e42");             // kaki depan ke setir
+  ctx.strokeStyle="#14161f";ctx.lineWidth=3;
+  ctx.beginPath();ctx.arc(cx+24,cy+6,7,0,7);ctx.stroke(); // setir
+  px(cx-24,cy-4,14,5,"#f59e42");            // ekor
+  px(cx-28,cy-10,6,8,"#f59e42");
+  wheel(x-34,y+4,13);wheel(x+38,y+4,13);
+}
+function drawRivalCar(c){
+  const x=c.x,y=c.y;
+  px(x-46,y-18,92,20,c.color);
+  px(x-28,y-34,52,18,c.color);
+  px(x-22,y-31,18,12,"#bfe9ff");px(x+2,y-31,16,12,"#bfe9ff");
+  px(x-46,y-18,92,5,"rgba(255,255,255,.25)");
+  px(x-50,y-13,6,5,"#fff3b0");              // lampu menghadap kiri (lawan datang)
+  px(x+44,y-13,6,5,"#ff3b5c");
+  wheel(x-28,y+4,12);wheel(x+28,y+4,12);
+}
+function draw(){
+  px(0,0,W,150,"#cfd8e3");
+  // gedung kota pixel bergeser
+  for(let i=0;i<7;i++){
+    const bw=86,bx=((i*bw-(S.dist*0.35)%(bw*7))%(bw*7)+bw*7)%(bw*7)-bw;
+    const bh=74+(i%3)*22,by=150-bh;
+    px(bx,by,bw-8,bh,["#9aa7b8","#b6c0cf","#8b99ad"][i%3]);
+    ctx.fillStyle="#e8f2fb";
+    for(let r=0;r<4;r++)for(let col=0;col<3;col++)
+      if((i+r+col)%2===0)ctx.fillRect(bx+9+col*24,by+10+r*20,14,12);
+    px(bx,by,bw-8,5,"#6e7d92");
+  }
+  // pohon
+  for(let i=0;i<6;i++){
+    const tx=((i*113-(S.dist*0.7)%678)+678)%678-60;
+    px(tx,124,6,26,"#6b4a2b");
+    ctx.fillStyle="#57b368";
+    ctx.beginPath();ctx.arc(tx+3,112,20,0,7);ctx.fill();
+    ctx.beginPath();ctx.arc(tx-12,122,13,0,7);ctx.fill();
+    ctx.beginPath();ctx.arc(tx+18,122,13,0,7);ctx.fill();
+  }
+  px(0,148,W,8,"#8f9aa8");                  // trotoar
+  // pagar
+  ctx.fillStyle="#3d4654";
+  for(let x=-(S.dist%26);x<W;x+=26)ctx.fillRect(x,132,4,18);
+  ctx.fillRect(0,136,W,3);ctx.fillRect(0,145,W,3);
+  px(0,156,W,H-156,"#6e6e78");              // jalan
+  px(0,156,W,5,"#e8e8e8");
+  // marka jalur
+  ctx.fillStyle="#f5e9a8";
+  for(const ly of [214,250])
+    for(let x=-(S.dist%64);x<W;x+=64)ctx.fillRect(x,ly,36,5);
+  px(0,H-7,W,7,"#9aa7b8");
+  // koin emas
+  for(const c of coins){
+    const bob=Math.sin(c.t)*3;
+    ctx.save();ctx.shadowColor="#ffd94d";ctx.shadowBlur=10;
+    ctx.fillStyle="#ffd94d";ctx.beginPath();ctx.arc(c.x,c.y+bob,11,0,7);ctx.fill();
+    ctx.fillStyle="#f5a623";ctx.beginPath();ctx.arc(c.x,c.y+bob,7.5,0,7);ctx.fill();
+    ctx.fillStyle="#fff3b0";ctx.font="700 10px monospace";ctx.textAlign="center";
+    ctx.fillText("¢",c.x,c.y+bob+3.5);ctx.restore();
+  }
+  const sorted=[...cars].sort((a,b)=>a.lane-b.lane);
+  for(const c of sorted)if(c.lane<P.lane)drawRivalCar(c);
+  const blink=S.hurt>0&&Math.floor(S.hurt*10)%2===0;
+  drawCatCar(P.x,P.y,blink);
+  for(const c of sorted)if(c.lane>=P.lane)drawRivalCar(c);
+  // bar nyawa + koin gaya HUD atas
+  px(12,10,104,12,"rgba(20,16,31,.75)");
+  px(14,12,100*(S.hp/3),8,"#ff3b5c");
+  ctx.fillStyle="#14101f";ctx.font="700 12px monospace";ctx.textAlign="left";
+  ctx.fillText("♥ "+S.hp,16,34);
+  ctx.fillStyle="#8a6100";ctx.fillText("● "+S.coins,64,34);
+}
+function hold(id,on,off){
+  const el=$(id);
+  el.addEventListener("pointerdown",e=>{e.preventDefault();on();});
+  el.addEventListener("pointerup",()=>off&&off());
+  el.addEventListener("pointerleave",()=>off&&off());
+  el.addEventListener("pointercancel",()=>off&&off());
+}
+hold("bLeft",()=>keys.left=true,()=>keys.left=false);
+hold("bRight",()=>keys.right=true,()=>keys.right=false);
+hold("bUp",()=>changeLane(-1));
+hold("bDown",()=>changeLane(1));
+addEventListener("keydown",e=>{
+  if(e.key==="ArrowLeft")keys.left=true;
+  if(e.key==="ArrowRight")keys.right=true;
+  if(e.key==="ArrowUp"){e.preventDefault();if(!e.repeat)changeLane(-1);}
+  if(e.key==="ArrowDown"){e.preventDefault();if(!e.repeat)changeLane(1);}
+});
+addEventListener("keyup",e=>{
+  if(e.key==="ArrowLeft")keys.left=false;
+  if(e.key==="ArrowRight")keys.right=false;
+});
+$("start").addEventListener("click",()=>{SFX.start();start();});
+$("lang").addEventListener("click",()=>{
+  lang=lang==="id"?"en":"id";localStorage.setItem("lcr-lang",lang);applyLang();
+});
+$("mute").textContent=muted?"🔇":"🔊";
+$("mute").addEventListener("click",()=>{
+  muted=!muted;localStorage.setItem("game-muted",muted?"1":"0");
+  $("mute").textContent=muted?"🔇":"🔊";if(!muted)SFX.coin();
+});
+applyLang();draw();
+</script>
+</body>
+</html>
